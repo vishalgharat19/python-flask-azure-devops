@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Python Flask Application - Azure DevOps CI/CD
 
 A small Flask web application with automated tests and an Azure Pipelines
@@ -86,3 +87,7 @@ delete it when finished to avoid ongoing Azure charges:
 ```bash
 az group delete --name rg-flask-devops --yes --no-wait
 ```
+=======
+# python-flask-azure-devops
+Basic Python WebApp
+>>>>>>> ec4a8f2d1ba6e098ff152cc34f02aefacc928b69
