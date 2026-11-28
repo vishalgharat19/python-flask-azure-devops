@@ -10,7 +10,7 @@ trigger:
 variables:
   pythonVersion: '3.12'
   azureServiceConnection: 'sc-azure-flask-devops'
-  appName: 'REPLACE_WITH_YOUR_UNIQUE_WEBAPP_NAME'
+  appName: 'pythonapp98600'
   packageName: 'flask-app.zip'
 
 pool:
