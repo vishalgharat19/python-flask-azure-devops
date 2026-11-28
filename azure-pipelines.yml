@@ -1,5 +1,6 @@
-# Python Flask CI/CD: Build -> Test -> Deploy
-# Update appName and azureServiceConnection before running.
+
+# Python Flask CI/CD Pipeline
+# Build -> Test -> Deploy to Azure App Service
 
 trigger:
   branches:
@@ -7,7 +8,6 @@ trigger:
       - main
 
 # Azure Repos Git PR validation is configured through branch policies.
-# See docs/deployment-guide.md.
 
 variables:
   pythonVersion: '3.12'
@@ -19,106 +19,182 @@ pool:
   vmImage: 'ubuntu-latest'
 
 stages:
+
+# ==========================================
+# STAGE 1: BUILD
+# ==========================================
+
 - stage: Build
-  displayName: Build Flask application
+  displayName: 'Build Flask Application'
+
   jobs:
   - job: BuildJob
+    displayName: 'Build Job'
+
     steps:
+
     - checkout: self
 
     - task: UsePythonVersion@0
-      displayName: Use Python 3.12
+      displayName: 'Use Python 3.12'
       inputs:
         versionSpec: '$(pythonVersion)'
         addToPath: true
 
+    # Verify project files
     - script: |
-        python -m pip install --upgrade pip
-        pip install -r requirements-dev.txt
-        python -m compileall -q app.py
-      displayName: Install dependencies and validate Python
+        echo "Checking project directory..."
+        pwd
+        ls -la
 
+        echo "Checking requirements files..."
+        test -f requirements.txt
+        test -f requirements-dev.txt
+        test -f app.py
+
+        echo "All required files found."
+      displayName: 'Verify project files'
+
+    # Install application dependencies
+    - script: |
+        python -m pip install --upgrade pip --timeout 60 --retries 5
+
+        python -m pip install \
+          -r requirements.txt \
+          --timeout 60 \
+          --retries 5
+
+        python -m pip install \
+          -r requirements-dev.txt \
+          --timeout 60 \
+          --retries 5
+
+        python -m compileall -q app.py
+      displayName: 'Install dependencies and validate Python'
+
+    # Create deployment ZIP
     - task: ArchiveFiles@2
-      displayName: Create deployment ZIP
+      displayName: 'Create deployment ZIP'
       inputs:
         rootFolderOrFile: '$(Build.SourcesDirectory)'
         includeRootFolder: false
         archiveType: zip
         archiveFile: '$(Build.ArtifactStagingDirectory)/$(packageName)'
         replaceExistingArchive: true
-        # Exclude tests and repository metadata from the deployment package.
-        # The archive task supports a filePattern input on supported task versions.
-        # Keeping the root simple also makes the package easy to inspect.
 
+    # Publish deployment artifact
     - task: PublishPipelineArtifact@1
-      displayName: Publish deployment artifact
+      displayName: 'Publish deployment artifact'
       inputs:
         targetPath: '$(Build.ArtifactStagingDirectory)/$(packageName)'
         artifact: drop
         publishLocation: pipeline
 
+
+# ==========================================
+# STAGE 2: TEST
+# ==========================================
+
 - stage: Test
-  displayName: Test Flask application
+  displayName: 'Test Flask Application'
+
   dependsOn: Build
   condition: succeeded()
+
   jobs:
   - job: TestJob
+    displayName: 'Run Flask Unit Tests'
+
     steps:
+
     - checkout: self
 
     - task: UsePythonVersion@0
-      displayName: Use Python 3.12
+      displayName: 'Use Python 3.12'
       inputs:
         versionSpec: '$(pythonVersion)'
+        addToPath: true
 
+    # Install testing dependencies
     - script: |
-        python -m pip install --upgrade pip
-        pip install -r requirements-dev.txt
-      displayName: Install test dependencies
+        python -m pip install --upgrade pip --timeout 60 --retries 5
 
+        python -m pip install \
+          -r requirements.txt \
+          --timeout 60 \
+          --retries 5
+
+        python -m pip install \
+          -r requirements-dev.txt \
+          --timeout 60 \
+          --retries 5
+      displayName: 'Install test dependencies'
+
+    # Execute Pytest
     - script: |
         mkdir -p "$(Common.TestResultsDirectory)"
-        python -m pytest tests/ -v --junitxml="$(Common.TestResultsDirectory)/pytest-results.xml"
-      displayName: Run Pytest
 
+        python -m pytest tests/ -v \
+          --junitxml="$(Common.TestResultsDirectory)/pytest-results.xml"
+      displayName: 'Run Pytest'
+
+    # Publish test results
     - task: PublishTestResults@2
-      displayName: Publish test results
+      displayName: 'Publish test results'
       condition: succeededOrFailed()
       inputs:
-        testResultsFormat: JUnit
-        testResultsFiles: pytest-results.xml
+        testResultsFormat: 'JUnit'
+        testResultsFiles: 'pytest-results.xml'
         searchFolder: '$(Common.TestResultsDirectory)'
         failTaskOnFailedTests: true
+        testRunTitle: 'Flask Application Unit Tests'
+
+
+# ==========================================
+# STAGE 3: DEPLOY
+# ==========================================
 
 - stage: Deploy
-  displayName: Deploy to Azure App Service
+  displayName: 'Deploy to Azure App Service'
+
   dependsOn: Test
+
   condition: |
     and(
       succeeded(),
       eq(variables['Build.SourceBranch'], 'refs/heads/main')
     )
+
   jobs:
   - deployment: DeployJob
-    displayName: Deploy Flask application
+    displayName: 'Deploy Flask Application'
+
     environment: flask-production
+
     strategy:
       runOnce:
         deploy:
           steps:
+
+          # Download Build artifact
           - download: current
             artifact: drop
 
+          # Deploy to Azure Linux App Service
           - task: AzureWebApp@1
-            displayName: Deploy ZIP to Linux App Service
+            displayName: 'Deploy ZIP to Linux App Service'
             inputs:
               azureSubscription: '$(azureServiceConnection)'
-              appType: webAppLinux
+              appType: 'webAppLinux'
               appName: '$(appName)'
               package: '$(Pipeline.Workspace)/drop/$(packageName)'
-              deploymentMethod: zipDeploy
+              deploymentMethod: 'zipDeploy'
 
+          # Deployment summary
           - script: |
-              echo "Deployment task completed."
-              echo "Check: https://$(appName).azurewebsites.net"
-            displayName: Deployment summary
+              echo "=================================="
+              echo "Flask Application Deployment Done"
+              echo "=================================="
+              echo "Application URL:"
+              echo "https://$(appName).azurewebsites.net"
+            displayName: 'Deployment Summary'
