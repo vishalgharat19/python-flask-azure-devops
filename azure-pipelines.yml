@@ -7,8 +7,6 @@ trigger:
     include:
       - main
 
-# Azure Repos Git PR validation is configured through branch policies.
-
 variables:
   pythonVersion: '3.12'
   azureServiceConnection: 'sc-azure-flask-devops'
@@ -32,7 +30,6 @@ stages:
     displayName: 'Build Job'
 
     steps:
-
     - checkout: self
 
     - task: UsePythonVersion@0
@@ -41,38 +38,47 @@ stages:
         versionSpec: '$(pythonVersion)'
         addToPath: true
 
-    # Verify project files
+    # Verify repository files
     - script: |
-        echo "Checking project directory..."
+        set -e
+
+        echo "Current directory:"
         pwd
+
+        echo "Repository files:"
         ls -la
 
-        echo "Checking requirements files..."
+        echo "Checking required files:"
+        test -f app.py
         test -f requirements.txt
         test -f requirements-dev.txt
-        test -f app.py
 
-        echo "All required files found."
+        echo "Requirements file contents:"
+        cat requirements.txt
+        cat requirements-dev.txt
+
+        echo "All required files verified."
       displayName: 'Verify project files'
 
     # Install application dependencies
     - script: |
-        python -m pip install --upgrade pip --timeout 60 --retries 5
+        set -e
+
+        python --version
+        python -m pip --version
 
         python -m pip install \
-          -r requirements.txt \
-          --timeout 60 \
-          --retries 5
-
-        python -m pip install \
-          -r requirements-dev.txt \
-          --timeout 60 \
-          --retries 5
+          --disable-pip-version-check \
+          --retries 5 \
+          --timeout 30 \
+          -r requirements.txt
 
         python -m compileall -q app.py
+
+        echo "Build validation successful."
       displayName: 'Install dependencies and validate Python'
 
-    # Create deployment ZIP
+    # Create deployment package
     - task: ArchiveFiles@2
       displayName: 'Create deployment ZIP'
       inputs:
@@ -82,7 +88,7 @@ stages:
         archiveFile: '$(Build.ArtifactStagingDirectory)/$(packageName)'
         replaceExistingArchive: true
 
-    # Publish deployment artifact
+    # Publish artifact
     - task: PublishPipelineArtifact@1
       displayName: 'Publish deployment artifact'
       inputs:
@@ -106,7 +112,6 @@ stages:
     displayName: 'Run Flask Unit Tests'
 
     steps:
-
     - checkout: self
 
     - task: UsePythonVersion@0
@@ -115,23 +120,50 @@ stages:
         versionSpec: '$(pythonVersion)'
         addToPath: true
 
-    # Install testing dependencies
+    # Verify requirements files
     - script: |
-        python -m pip install --upgrade pip --timeout 60 --retries 5
+        set -e
+
+        echo "Checking requirements files..."
+
+        test -f requirements.txt
+        test -f requirements-dev.txt
+
+        echo "requirements.txt:"
+        cat requirements.txt
+
+        echo "requirements-dev.txt:"
+        cat requirements-dev.txt
+
+        echo "Requirements files verified."
+      displayName: 'Verify test dependencies'
+
+    # Install test dependencies
+    - script: |
+        set -e
+
+        echo "Python version:"
+        python --version
+
+        echo "Checking PyPI connectivity..."
+        curl -I --connect-timeout 15 --max-time 30 \
+          https://pypi.org/simple/flask/ || true
+
+        echo "Installing test dependencies..."
 
         python -m pip install \
-          -r requirements.txt \
-          --timeout 60 \
-          --retries 5
+          --disable-pip-version-check \
+          --retries 10 \
+          --timeout 30 \
+          -r requirements-dev.txt
 
-        python -m pip install \
-          -r requirements-dev.txt \
-          --timeout 60 \
-          --retries 5
+        echo "Test dependencies installed successfully."
       displayName: 'Install test dependencies'
 
-    # Execute Pytest
+    # Run Flask tests
     - script: |
+        set -e
+
         mkdir -p "$(Common.TestResultsDirectory)"
 
         python -m pytest tests/ -v \
@@ -147,7 +179,7 @@ stages:
         testResultsFiles: 'pytest-results.xml'
         searchFolder: '$(Common.TestResultsDirectory)'
         failTaskOnFailedTests: true
-        testRunTitle: 'Flask Application Unit Tests'
+        testRunTitle: 'Flask Application Tests'
 
 
 # ==========================================
@@ -176,7 +208,7 @@ stages:
         deploy:
           steps:
 
-          # Download Build artifact
+          # Download build artifact
           - download: current
             artifact: drop
 
@@ -193,7 +225,7 @@ stages:
           # Deployment summary
           - script: |
               echo "=================================="
-              echo "Flask Application Deployment Done"
+              echo "Flask Deployment Completed"
               echo "=================================="
               echo "Application URL:"
               echo "https://$(appName).azurewebsites.net"
