@@ -1,6 +1,8 @@
 
+# ==================================================
 # Python Flask CI/CD Pipeline
 # Build -> Test -> Deploy to Azure App Service
+# ==================================================
 
 trigger:
   branches:
@@ -10,7 +12,7 @@ trigger:
 variables:
   pythonVersion: '3.12'
   azureServiceConnection: 'sc-azure-flask-devops'
-  appName: 'pythonapp98600'
+  appName: 'REPLACE_WITH_YOUR_UNIQUE_WEBAPP_NAME'
   packageName: 'flask-app.zip'
 
 pool:
@@ -18,9 +20,9 @@ pool:
 
 stages:
 
-# ==========================================
+# ==================================================
 # STAGE 1: BUILD
-# ==========================================
+# ==================================================
 
 - stage: Build
   displayName: 'Build Flask Application'
@@ -30,6 +32,7 @@ stages:
     displayName: 'Build Job'
 
     steps:
+
     - checkout: self
 
     - task: UsePythonVersion@0
@@ -38,7 +41,7 @@ stages:
         versionSpec: '$(pythonVersion)'
         addToPath: true
 
-    # Verify repository files
+    # Verify project files
     - script: |
         set -e
 
@@ -48,45 +51,118 @@ stages:
         echo "Repository files:"
         ls -la
 
-        echo "Checking required files:"
         test -f app.py
         test -f requirements.txt
         test -f requirements-dev.txt
+        test -f tests/test_app.py
 
-        echo "Requirements file contents:"
+        echo "Project files verified."
+
+        echo "Production requirements:"
         cat requirements.txt
-        cat requirements-dev.txt
 
-        echo "All required files verified."
       displayName: 'Verify project files'
 
-    # Install application dependencies
+    # Diagnose network connectivity
+    - script: |
+        echo "=================================="
+        echo "Network Connectivity Diagnostics"
+        echo "=================================="
+
+        echo "Checking DNS resolution..."
+
+        nslookup pypi.org || true
+        nslookup files.pythonhosted.org || true
+
+        echo "Checking PyPI connectivity..."
+
+        if curl -I -sS \
+          --connect-timeout 20 \
+          --max-time 60 \
+          https://pypi.org/simple/flask/; then
+          echo "PyPI connection successful."
+        else
+          echo "WARNING: PyPI connection unavailable."
+        fi
+
+        echo "Checking package download host..."
+
+        if curl -I -sS \
+          --connect-timeout 20 \
+          --max-time 60 \
+          https://files.pythonhosted.org/; then
+          echo "Package download host reachable."
+        else
+          echo "WARNING: Package download host unavailable."
+        fi
+
+      displayName: 'Check PyPI and Network Connectivity'
+
+    # Install production dependencies
     - script: |
         set -e
 
+        echo "Python version:"
         python --version
+
+        echo "Pip version:"
         python -m pip --version
 
         python -m pip install \
           --disable-pip-version-check \
-          --retries 5 \
-          --timeout 30 \
+          --retries 10 \
+          --timeout 120 \
           -r requirements.txt
+
+        echo "Validating Python syntax..."
 
         python -m compileall -q app.py
 
         echo "Build validation successful."
+
       displayName: 'Install dependencies and validate Python'
 
-    # Create deployment package
+    # Prepare clean deployment directory
+    - script: |
+        set -e
+
+        mkdir -p "$(Build.ArtifactStagingDirectory)/package"
+
+        cp app.py "$(Build.ArtifactStagingDirectory)/package/"
+        cp requirements.txt "$(Build.ArtifactStagingDirectory)/package/"
+
+        echo "Deployment files:"
+        ls -la "$(Build.ArtifactStagingDirectory)/package"
+
+      displayName: 'Prepare deployment package'
+
+    # Create ZIP artifact
     - task: ArchiveFiles@2
       displayName: 'Create deployment ZIP'
       inputs:
-        rootFolderOrFile: '$(Build.SourcesDirectory)'
+        rootFolderOrFile: '$(Build.ArtifactStagingDirectory)/package'
         includeRootFolder: false
         archiveType: zip
         archiveFile: '$(Build.ArtifactStagingDirectory)/$(packageName)'
         replaceExistingArchive: true
+
+    # Validate ZIP
+    - script: |
+        set -e
+
+        echo "Checking deployment ZIP..."
+
+        unzip -l "$(Build.ArtifactStagingDirectory)/$(packageName)"
+
+        unzip -Z1 "$(Build.ArtifactStagingDirectory)/$(packageName)" \
+          | grep -Fx 'app.py'
+
+        unzip -Z1 "$(Build.ArtifactStagingDirectory)/$(packageName)" \
+          | grep -Fx 'requirements.txt'
+
+        echo "ZIP validation successful."
+
+      displayName: 'Validate deployment ZIP'
 
     # Publish artifact
     - task: PublishPipelineArtifact@1
@@ -97,9 +173,9 @@ stages:
         publishLocation: pipeline
 
 
-# ==========================================
+# ==================================================
 # STAGE 2: TEST
-# ==========================================
+# ==================================================
 
 - stage: Test
   displayName: 'Test Flask Application'
@@ -112,6 +188,7 @@ stages:
     displayName: 'Run Flask Unit Tests'
 
     steps:
+
     - checkout: self
 
     - task: UsePythonVersion@0
@@ -120,47 +197,52 @@ stages:
         versionSpec: '$(pythonVersion)'
         addToPath: true
 
-    # Verify requirements files
+    # Verify test files
     - script: |
         set -e
-
-        echo "Checking requirements files..."
 
         test -f requirements.txt
         test -f requirements-dev.txt
+        test -f tests/test_app.py
 
-        echo "requirements.txt:"
-        cat requirements.txt
+        echo "Test files verified."
 
-        echo "requirements-dev.txt:"
-        cat requirements-dev.txt
-
-        echo "Requirements files verified."
       displayName: 'Verify test dependencies'
 
-    # Install test dependencies
+    # Diagnose network
+    - script: |
+        echo "Checking PyPI connectivity..."
+
+        nslookup pypi.org || true
+
+        if curl -I -sS \
+          --connect-timeout 20 \
+          --max-time 60 \
+          https://pypi.org/simple/flask/; then
+          echo "PyPI is reachable."
+        else
+          echo "WARNING: PyPI is unreachable."
+        fi
+
+      displayName: 'Check PyPI Connectivity'
+
+    # Install testing dependencies
     - script: |
         set -e
 
-        echo "Python version:"
-        python --version
-
-        echo "Checking PyPI connectivity..."
-        curl -I --connect-timeout 15 --max-time 30 \
-          https://pypi.org/simple/flask/ || true
-
-        echo "Installing test dependencies..."
+        echo "Installing testing dependencies..."
 
         python -m pip install \
           --disable-pip-version-check \
           --retries 10 \
-          --timeout 30 \
+          --timeout 120 \
           -r requirements-dev.txt
 
-        echo "Test dependencies installed successfully."
+        echo "Testing dependencies installed."
+
       displayName: 'Install test dependencies'
 
-    # Run Flask tests
+    # Execute tests
     - script: |
         set -e
 
@@ -168,6 +250,7 @@ stages:
 
         python -m pytest tests/ -v \
           --junitxml="$(Common.TestResultsDirectory)/pytest-results.xml"
+
       displayName: 'Run Pytest'
 
     # Publish test results
@@ -182,9 +265,9 @@ stages:
         testRunTitle: 'Flask Application Tests'
 
 
-# ==========================================
+# ==================================================
 # STAGE 3: DEPLOY
-# ==========================================
+# ==================================================
 
 - stage: Deploy
   displayName: 'Deploy to Azure App Service'
@@ -227,6 +310,8 @@ stages:
               echo "=================================="
               echo "Flask Deployment Completed"
               echo "=================================="
+
               echo "Application URL:"
               echo "https://$(appName).azurewebsites.net"
+
             displayName: 'Deployment Summary'
