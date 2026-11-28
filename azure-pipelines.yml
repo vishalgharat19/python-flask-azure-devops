@@ -1,8 +1,8 @@
 
-# ==================================================
+# ==========================================================
 # Python Flask CI/CD Pipeline
-# Build -> Test -> Deploy to Azure App Service
-# ==================================================
+# Build -> Test -> Deploy to Azure Linux App Service
+# ==========================================================
 
 trigger:
   branches:
@@ -12,17 +12,18 @@ trigger:
 variables:
   pythonVersion: '3.12'
   azureServiceConnection: 'sc-azure-flask-devops'
-  appName: 'REPLACE_WITH_YOUR_UNIQUE_WEBAPP_NAME'
+  appName: 'pythonapp98600'
   packageName: 'flask-app.zip'
+  PIP_CACHE_DIR: '$(Pipeline.Workspace)/.pip'
 
 pool:
   vmImage: 'ubuntu-latest'
 
 stages:
 
-# ==================================================
+# ==========================================================
 # STAGE 1: BUILD
-# ==================================================
+# ==========================================================
 
 - stage: Build
   displayName: 'Build Flask Application'
@@ -32,7 +33,6 @@ stages:
     displayName: 'Build Job'
 
     steps:
-
     - checkout: self
 
     - task: UsePythonVersion@0
@@ -40,6 +40,15 @@ stages:
       inputs:
         versionSpec: '$(pythonVersion)'
         addToPath: true
+
+    # Cache Python packages
+    - task: Cache@2
+      displayName: 'Cache Python Dependencies'
+      inputs:
+        key: 'pip | "$(Agent.OS)" | requirements.txt'
+        restoreKeys: |
+          pip | "$(Agent.OS)"
+        path: $(PIP_CACHE_DIR)
 
     # Verify project files
     - script: |
@@ -61,7 +70,7 @@ stages:
         echo "Production requirements:"
         cat requirements.txt
 
-      displayName: 'Verify project files'
+      displayName: 'Verify Project Files'
 
     # Diagnose network connectivity
     - script: |
@@ -71,32 +80,26 @@ stages:
 
         echo "Checking DNS resolution..."
 
-        nslookup pypi.org || true
-        nslookup files.pythonhosted.org || true
+        getent hosts pypi.org || true
+        getent hosts files.pythonhosted.org || true
 
         echo "Checking PyPI connectivity..."
 
-        if curl -I -sS \
-          --connect-timeout 20 \
-          --max-time 60 \
-          https://pypi.org/simple/flask/; then
-          echo "PyPI connection successful."
-        else
-          echo "WARNING: PyPI connection unavailable."
-        fi
+        curl -v \
+          --connect-timeout 15 \
+          --max-time 30 \
+          https://pypi.org/simple/flask/ \
+          -o /dev/null
 
         echo "Checking package download host..."
 
-        if curl -I -sS \
-          --connect-timeout 20 \
-          --max-time 60 \
-          https://files.pythonhosted.org/; then
-          echo "Package download host reachable."
-        else
-          echo "WARNING: Package download host unavailable."
-        fi
+        curl -v \
+          --connect-timeout 15 \
+          --max-time 30 \
+          https://files.pythonhosted.org/ \
+          -o /dev/null
 
-      displayName: 'Check PyPI and Network Connectivity'
+      displayName: 'Check PyPI and SSL Connectivity'
 
     # Install production dependencies
     - script: |
@@ -108,37 +111,45 @@ stages:
         echo "Pip version:"
         python -m pip --version
 
+        echo "Installing production dependencies..."
+
         python -m pip install \
-          --disable-pip-version-check \
-          --retries 10 \
-          --timeout 120 \
+          --cache-dir "$(PIP_CACHE_DIR)" \
+          --retries 5 \
+          --timeout 60 \
+          --prefer-binary \
           -r requirements.txt
 
         echo "Validating Python syntax..."
 
         python -m compileall -q app.py
 
+        echo "Installed packages:"
+        python -m pip list
+
         echo "Build validation successful."
 
-      displayName: 'Install dependencies and validate Python'
+      displayName: 'Install Dependencies and Validate Python'
 
     # Prepare clean deployment directory
     - script: |
         set -e
 
-        mkdir -p "$(Build.ArtifactStagingDirectory)/package"
+        PACKAGE_DIR="$(Build.ArtifactStagingDirectory)/package"
 
-        cp app.py "$(Build.ArtifactStagingDirectory)/package/"
-        cp requirements.txt "$(Build.ArtifactStagingDirectory)/package/"
+        mkdir -p "$PACKAGE_DIR"
+
+        cp app.py "$PACKAGE_DIR/"
+        cp requirements.txt "$PACKAGE_DIR/"
 
         echo "Deployment files:"
-        ls -la "$(Build.ArtifactStagingDirectory)/package"
+        ls -la "$PACKAGE_DIR"
 
-      displayName: 'Prepare deployment package'
+      displayName: 'Prepare Deployment Package'
 
     # Create ZIP artifact
     - task: ArchiveFiles@2
-      displayName: 'Create deployment ZIP'
+      displayName: 'Create Deployment ZIP'
       inputs:
         rootFolderOrFile: '$(Build.ArtifactStagingDirectory)/package'
         includeRootFolder: false
@@ -150,32 +161,32 @@ stages:
     - script: |
         set -e
 
+        ZIP_FILE="$(Build.ArtifactStagingDirectory)/$(packageName)"
+
         echo "Checking deployment ZIP..."
 
-        unzip -l "$(Build.ArtifactStagingDirectory)/$(packageName)"
+        unzip -t "$ZIP_FILE"
+        unzip -l "$ZIP_FILE"
 
-        unzip -Z1 "$(Build.ArtifactStagingDirectory)/$(packageName)" \
-          | grep -Fx 'app.py'
-
-        unzip -Z1 "$(Build.ArtifactStagingDirectory)/$(packageName)" \
-          | grep -Fx 'requirements.txt'
+        unzip -Z1 "$ZIP_FILE" | grep -Fx 'app.py'
+        unzip -Z1 "$ZIP_FILE" | grep -Fx 'requirements.txt'
 
         echo "ZIP validation successful."
 
-      displayName: 'Validate deployment ZIP'
+      displayName: 'Validate Deployment ZIP'
 
     # Publish artifact
     - task: PublishPipelineArtifact@1
-      displayName: 'Publish deployment artifact'
+      displayName: 'Publish Deployment Artifact'
       inputs:
         targetPath: '$(Build.ArtifactStagingDirectory)/$(packageName)'
         artifact: drop
         publishLocation: pipeline
 
 
-# ==================================================
+# ==========================================================
 # STAGE 2: TEST
-# ==================================================
+# ==========================================================
 
 - stage: Test
   displayName: 'Test Flask Application'
@@ -188,7 +199,6 @@ stages:
     displayName: 'Run Flask Unit Tests'
 
     steps:
-
     - checkout: self
 
     - task: UsePythonVersion@0
@@ -196,6 +206,15 @@ stages:
       inputs:
         versionSpec: '$(pythonVersion)'
         addToPath: true
+
+    # Cache test dependencies
+    - task: Cache@2
+      displayName: 'Cache Test Dependencies'
+      inputs:
+        key: 'pip | "$(Agent.OS)" | requirements.txt | requirements-dev.txt'
+        restoreKeys: |
+          pip | "$(Agent.OS)"
+        path: $(PIP_CACHE_DIR)
 
     # Verify test files
     - script: |
@@ -207,40 +226,30 @@ stages:
 
         echo "Test files verified."
 
-      displayName: 'Verify test dependencies'
+      displayName: 'Verify Test Files'
 
-    # Diagnose network
-    - script: |
-        echo "Checking PyPI connectivity..."
-
-        nslookup pypi.org || true
-
-        if curl -I -sS \
-          --connect-timeout 20 \
-          --max-time 60 \
-          https://pypi.org/simple/flask/; then
-          echo "PyPI is reachable."
-        else
-          echo "WARNING: PyPI is unreachable."
-        fi
-
-      displayName: 'Check PyPI Connectivity'
-
-    # Install testing dependencies
+    # Install test dependencies
     - script: |
         set -e
 
-        echo "Installing testing dependencies..."
+        echo "Python version:"
+        python --version
+
+        echo "Installing test dependencies..."
 
         python -m pip install \
-          --disable-pip-version-check \
-          --retries 10 \
-          --timeout 120 \
+          --cache-dir "$(PIP_CACHE_DIR)" \
+          --retries 5 \
+          --timeout 60 \
+          --prefer-binary \
           -r requirements-dev.txt
 
-        echo "Testing dependencies installed."
+        echo "Installed packages:"
+        python -m pip list
 
-      displayName: 'Install test dependencies'
+        echo "Test dependencies installed successfully."
+
+      displayName: 'Install Test Dependencies'
 
     # Execute tests
     - script: |
@@ -255,7 +264,7 @@ stages:
 
     # Publish test results
     - task: PublishTestResults@2
-      displayName: 'Publish test results'
+      displayName: 'Publish Test Results'
       condition: succeededOrFailed()
       inputs:
         testResultsFormat: 'JUnit'
@@ -265,9 +274,9 @@ stages:
         testRunTitle: 'Flask Application Tests'
 
 
-# ==================================================
+# ==========================================================
 # STAGE 3: DEPLOY
-# ==================================================
+# ==========================================================
 
 - stage: Deploy
   displayName: 'Deploy to Azure App Service'
@@ -304,6 +313,19 @@ stages:
               appName: '$(appName)'
               package: '$(Pipeline.Workspace)/drop/$(packageName)'
               deploymentMethod: 'zipDeploy'
+
+          # Configure Flask startup command
+          - task: AzureCLI@2
+            displayName: 'Configure Flask Startup Command'
+            inputs:
+              azureSubscription: '$(azureServiceConnection)'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az webapp config set \
+                  --resource-group "$(RESOURCE_GROUP)" \
+                  --name "$(appName)" \
+                  --startup-file "gunicorn --bind=0.0.0.0 --timeout 600 app:app"
 
           # Deployment summary
           - script: |
