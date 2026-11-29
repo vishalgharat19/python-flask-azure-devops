@@ -14,9 +14,9 @@ variables:
 
   azureServiceConnection: 'sc-azure-flask-devops'
 
-  appName: 'REPLACE_WITH_YOUR_UNIQUE_WEBAPP_NAME'
+  appName: 'pythonapp98600'
 
-  resourceGroup: 'REPLACE_WITH_YOUR_RESOURCE_GROUP'
+  resourceGroup: 'rg-flask-devops'
 
   packageName: 'flask-app.zip'
 
