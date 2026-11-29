@@ -129,6 +129,8 @@ stages:
         echo "INSTALLING FLASK DEPENDENCIES"
         echo "=========================================="
 
+        python -m pip install --upgrade pip setuptools wheel
+
         python -m pip install \
           --cache-dir "$(PIP_CACHE_DIR)" \
           --retries 5 \
@@ -138,7 +140,7 @@ stages:
 
         echo "Validating Flask installation..."
 
-        python -c "import flask; print('Flask version:', flask.__version__)"
+        python -c "from importlib.metadata import version; print('Flask version:', version('Flask'))"
 
         echo "Validating Gunicorn installation..."
 
@@ -248,6 +250,8 @@ stages:
         set -e
 
         echo "Installing test dependencies..."
+
+        python -m pip install --upgrade pip setuptools wheel
 
         python -m pip install \
           --cache-dir "$(PIP_CACHE_DIR)" \

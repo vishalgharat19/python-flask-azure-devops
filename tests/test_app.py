@@ -24,6 +24,16 @@ def test_health_endpoint(client):
 def test_info_endpoint(client):
     response = client.get("/api/info")
     assert response.status_code == 200
+    assert response.is_json
     data = response.get_json()
     assert data["application"] == "Flask Azure DevOps Demo"
     assert data["version"] == "1.0.0"
+
+
+def test_info_uses_configured_environment(client, monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+
+    response = client.get("/api/info")
+
+    assert response.status_code == 200
+    assert response.get_json()["environment"] == "production"

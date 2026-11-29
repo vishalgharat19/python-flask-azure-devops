@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Python Flask Application - Azure DevOps CI/CD
 
 A small Flask web application with automated tests and an Azure Pipelines
@@ -9,7 +8,7 @@ Build -> Test -> Deploy workflow targeting Azure App Service on Linux.
 - `app.py`: Flask application with `/`, `/health`, and `/api/info`.
 - `requirements.txt`: Production dependencies (Flask and Gunicorn).
 - `requirements-dev.txt`: Test dependencies (Pytest).
-- `tests/test_app.py`: Three automated tests.
+- `tests/test_app.py`: Four automated tests.
 - `azure-pipelines.yml`: Azure DevOps multi-stage pipeline.
 - `docs/deployment-guide.md`: Start-to-end setup and deployment instructions.
 
@@ -87,7 +86,3 @@ delete it when finished to avoid ongoing Azure charges:
 ```bash
 az group delete --name rg-flask-devops --yes --no-wait
 ```
-=======
-# python-flask-azure-devops
-Basic Python WebApp
->>>>>>> ec4a8f2d1ba6e098ff152cc34f02aefacc928b69
