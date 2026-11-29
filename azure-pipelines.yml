@@ -129,8 +129,6 @@ stages:
         echo "INSTALLING FLASK DEPENDENCIES"
         echo "=========================================="
 
-        python -m pip install --upgrade pip setuptools wheel
-
         python -m pip install \
           --cache-dir "$(PIP_CACHE_DIR)" \
           --retries 5 \
@@ -250,8 +248,6 @@ stages:
         set -e
 
         echo "Installing test dependencies..."
-
-        python -m pip install --upgrade pip setuptools wheel
 
         python -m pip install \
           --cache-dir "$(PIP_CACHE_DIR)" \
